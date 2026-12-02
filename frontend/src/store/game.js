@@ -31,6 +31,7 @@ export function setSocketHandlers(handlers) {
     onOpponentLeft: 'opponent-left',
     onRoomClosed: 'room-closed',
     onJoinFailed: 'join-failed',
+    onRoomCreateFailed: 'room-create-failed',
   };
 
   for (const [handlerName, eventName] of Object.entries(eventMap)) {
@@ -88,6 +89,9 @@ const useGameStore = create((set, get) => ({
   roomId: null,
   roomCode: null,
   isHost: false,
+  isPrivate: false, // host created a password-protected room
+  roomPassword: null, // kept locally so the waiting screen can show it back to the host
+  joinError: null, // last join failure ({ message, reason }) so the join form can explain it
   opponentName: null,
   playerJoined: false, // host: has opponent joined?
   waitingForOpponent: false,
@@ -108,6 +112,9 @@ const useGameStore = create((set, get) => ({
       roomId: null,
       roomCode: null,
       isHost: false,
+      isPrivate: false,
+      roomPassword: null,
+      joinError: null,
       opponentName: null,
       playerJoined: false,
       waitingForOpponent: false,
@@ -138,10 +145,16 @@ const useGameStore = create((set, get) => ({
     }
   },
 
-  startMultiplayerCreate: async (playerName) => {
+  startMultiplayerCreate: async (playerName, options = {}) => {
+    const isPrivate = Boolean(options.isPrivate);
+    const password = isPrivate ? String(options.password || '').trim().slice(0, 24) : '';
+
     set({
       playerName,
       isHost: true,
+      isPrivate,
+      roomPassword: isPrivate ? password : null,
+      joinError: null,
       waitingForOpponent: true,
       notification: null,
       roomId: null,
@@ -157,7 +170,7 @@ const useGameStore = create((set, get) => ({
 
       set({ mode: 'multiplayer' });
 
-      sock.emit('create-room', { playerName });
+      sock.emit('create-room', { playerName, isPrivate, password });
     } catch (err) {
       set({
         waitingForOpponent: false,
@@ -167,10 +180,13 @@ const useGameStore = create((set, get) => ({
     }
   },
 
-  joinMultiplayer: async (roomCode, playerName) => {
+  joinMultiplayer: async (roomCode, playerName, password = '') => {
     set({
       playerName,
       roomCode,
+      isPrivate: false,
+      roomPassword: String(password || '').trim().slice(0, 24) || null,
+      joinError: null,
       isHost: false,
       waitingForOpponent: true,
       notification: null,
@@ -183,7 +199,7 @@ const useGameStore = create((set, get) => ({
 
       set({ mode: 'multiplayer' });
 
-      sock.emit('join-room', { roomCode, playerName });
+      sock.emit('join-room', { roomCode, playerName, password: String(password || '').trim() });
     } catch (err) {
       set({
         waitingForOpponent: false,
@@ -197,6 +213,9 @@ const useGameStore = create((set, get) => ({
     set({
       playerName,
       isHost: false,
+      isPrivate: false,
+      roomPassword: null,
+      joinError: null,
       waitingForOpponent: true,
       roomId: null,
       roomCode: null,

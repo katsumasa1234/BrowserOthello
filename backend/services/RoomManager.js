@@ -14,10 +14,22 @@ function generateRoomCode() {
   return code;
 }
 
+// Player names and room passwords are display-only text, but keep them trimmed
+// and length-capped so a client cannot send arbitrarily long strings.
+function cleanName(playerName) {
+  const name = typeof playerName === 'string' ? playerName.trim() : '';
+  return (name || 'Player').slice(0, 16);
+}
+
+function cleanPassword(password) {
+  return typeof password === 'string' ? password.trim().slice(0, 24) : '';
+}
+
 class RoomManager {
   constructor(io) {
     this.io = io;
-    // roomId -> { roomId, roomCode, status, hostId, game, playerNames, sockets: Map<socketId, {socket, name, color}> }
+    // roomId -> { roomId, roomCode, status, hostId, game, isPrivate, password,
+    //             playerNames, sockets: Map<socketId, {socket, name, color}> }
     this.rooms = new Map();
     // Matchmaking queue for random matching
     this.matchQueue = [];
@@ -32,7 +44,10 @@ class RoomManager {
     return null;
   }
 
-  findRoomByCode(roomCode) {
+  findRoomByCode(rawCode) {
+    // Codes are shown uppercase, but accept whatever the client sends.
+    const roomCode = typeof rawCode === 'string' ? rawCode.trim().toUpperCase() : '';
+    if (!roomCode) return null;
     for (const [roomId, room] of this.rooms) {
       if (room.roomCode === roomCode) {
         return { roomId, room };
@@ -63,13 +78,29 @@ class RoomManager {
     this.rooms.delete(roomId);
   }
 
-  createRoom(socket, playerName) {
+  // options = { isPrivate, password }
+  // A private room can only be entered with the room code AND the password, so the
+  // host can invite specific people. The password is kept in memory only, for the
+  // lifetime of the room.
+  createRoom(socket, playerName, options = {}) {
     // A socket can only be in one room at a time
     this.removeFromQueue(socket);
     this.detachSocketFromRoom(socket, 'ルームが閉じられました');
 
-    const roomCode = generateRoomCode();
+    const isPrivate = Boolean(options.isPrivate);
+    const password = isPrivate ? cleanPassword(options.password) : '';
+
+    if (isPrivate && !password) {
+      socket.emit('room-create-failed', { message: 'プライベートルームにはパスワードが必要です。' });
+      return;
+    }
+
+    let roomCode = generateRoomCode();
+    while (this.findRoomByCode(roomCode)) {
+      roomCode = generateRoomCode(); // codes must stay unique while rooms exist
+    }
     const roomId = uuidv4();
+    const name = cleanName(playerName);
 
     this.rooms.set(roomId, {
       roomId,
@@ -77,55 +108,87 @@ class RoomManager {
       status: 'waiting', // waiting, playing, finished
       hostId: socket.id,
       game: null,
-      playerNames: [playerName],
-      sockets: new Map([[socket.id, { socket, name: playerName, color: BLACK }]]),
+      isPrivate,
+      password,
+      playerNames: [name],
+      sockets: new Map([[socket.id, { socket, name, color: BLACK }]]),
     });
 
     socket.join(roomId);
-    socket.emit('room-created', { roomCode, roomId });
+    socket.emit('room-created', { roomCode, roomId, isPrivate });
   }
 
-  joinRoom(socket, roomCode, playerName) {
+  joinRoom(socket, roomCode, playerName, password) {
     if (this.findRoomBySocket(socket)) {
-      socket.emit('join-failed', { message: 'すでに参加しているルームがあります。' });
+      socket.emit('join-failed', { reason: 'already-in-room', message: 'すでに参加しているルームがあります。' });
       return;
     }
 
     const found = this.findRoomByCode(roomCode);
 
     if (!found) {
-      socket.emit('join-failed', { message: 'ルームが見つかりません。' });
+      socket.emit('join-failed', { reason: 'not-found', message: 'ルームが見つかりません。' });
       return;
     }
 
     const { roomId, room } = found;
 
+    // A private room needs the password as well as the code. Rooms live in memory
+    // only and hold no account data, so a plain comparison is enough here.
+    if (room.isPrivate) {
+      const attempt = cleanPassword(password);
+      if (!attempt) {
+        socket.emit('join-failed', {
+          reason: 'password-required',
+          message: 'このルームはプライベートルームです。パスワードを入力してください。',
+        });
+        return;
+      }
+      if (attempt !== room.password) {
+        socket.emit('join-failed', { reason: 'password', message: 'パスワードが違います。' });
+        return;
+      }
+    }
+
     if (room.status !== 'waiting') {
-      socket.emit('join-failed', { message: 'ゲームはすでに開始されています。' });
+      socket.emit('join-failed', { reason: 'started', message: 'ゲームはすでに開始されています。' });
       return;
     }
 
     if (!room.sockets.has(room.hostId)) {
       // Host is gone - clean up and tell the joiner
       this.rooms.delete(roomId);
-      socket.emit('join-failed', { message: 'ホストが切断されました。' });
+      socket.emit('join-failed', { reason: 'not-found', message: 'ホストが切断されました。' });
+      return;
+    }
+
+    // A room holds exactly one guest, so a third player is turned away even
+    // though the status stays 'waiting' until the host starts the game.
+    if (room.sockets.size >= 2) {
+      socket.emit('join-failed', { reason: 'full', message: 'ルームは満員です。' });
       return;
     }
 
     const hostEntry = room.sockets.get(room.hostId);
+    const name = cleanName(playerName);
 
-    room.sockets.set(socket.id, { socket, name: playerName, color: WHITE });
-    room.playerNames.push(playerName);
+    room.sockets.set(socket.id, { socket, name, color: WHITE });
+    room.playerNames.push(name);
 
     // Tell host a player joined
     this.io.to(hostEntry.socket.id).emit('player-joined', {
-      player: playerName,
+      player: name,
       isHost: true,
     });
 
     // Tell joining player they joined successfully
     socket.join(roomId);
-    socket.emit('joined-room', { roomCode, roomId, opponentName: hostEntry.name });
+    socket.emit('joined-room', {
+      roomCode: room.roomCode,
+      roomId,
+      isPrivate: room.isPrivate,
+      opponentName: hostEntry.name,
+    });
   }
 
   acceptGame(socket, roomCode) {
@@ -244,7 +307,7 @@ class RoomManager {
     this.removeFromQueue(socket);
 
     // Add to matching queue
-    this.matchQueue.push({ socket, name: playerName || 'Player' });
+    this.matchQueue.push({ socket, name: cleanName(playerName) });
 
     // Try to find a match in the queue
     if (this.matchQueue.length >= 2) {
@@ -252,7 +315,10 @@ class RoomManager {
       const player2 = this.matchQueue.shift();
 
       // Create a new room for the matched players
-      const roomCode = generateRoomCode();
+      let roomCode = generateRoomCode();
+      while (this.findRoomByCode(roomCode)) {
+        roomCode = generateRoomCode();
+      }
       const roomId = uuidv4();
 
       this.rooms.set(roomId, {
@@ -261,6 +327,8 @@ class RoomManager {
         status: 'waiting',
         hostId: player1.socket.id,
         game: null,
+        isPrivate: false,
+        password: '',
         playerNames: [player1.name, player2.name],
         sockets: new Map([
           [player1.socket.id, { socket: player1.socket, name: player1.name, color: BLACK }],
@@ -273,7 +341,7 @@ class RoomManager {
       player2.socket.join(roomId);
 
       // Notify host (player1)
-      player1.socket.emit('room-created', { roomCode, roomId });
+      player1.socket.emit('room-created', { roomCode, roomId, isPrivate: false });
 
       // Notify host that the second player has joined
       player1.socket.emit('player-joined', {

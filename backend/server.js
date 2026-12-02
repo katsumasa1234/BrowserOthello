@@ -40,12 +40,12 @@ io.use((socket, next) => {
 io.on('connection', (socket) => {
   console.log('User connected:', socket.id);
 
-  socket.on('create-room', ({ playerName }) => {
-    roomManager.createRoom(socket, playerName);
+  socket.on('create-room', ({ playerName, isPrivate, password } = {}) => {
+    roomManager.createRoom(socket, playerName, { isPrivate, password });
   });
 
-  socket.on('join-room', ({ roomCode, playerName }) => {
-    roomManager.joinRoom(socket, roomCode, playerName);
+  socket.on('join-room', ({ roomCode, playerName, password } = {}) => {
+    roomManager.joinRoom(socket, roomCode, playerName, password);
   });
 
   socket.on('accept-game', ({ roomCode }) => {

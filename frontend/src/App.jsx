@@ -22,9 +22,15 @@ function App() {
         roomId: data.roomId,
         roomCode: data.roomCode,
         isHost: true,
+        isPrivate: Boolean(data.isPrivate),
         playerJoined: false,
         waitingForOpponent: true,
-        notification: { message: 'ルームを作成しました。コードを相手に教えて待ちましょう', timestamp: Date.now() },
+        notification: {
+          message: data.isPrivate
+            ? 'プライベートルームを作成しました。コードとパスワードを相手に教えて待ちましょう'
+            : 'ルームを作成しました。コードを相手に教えて待ちましょう',
+          timestamp: Date.now(),
+        },
       });
     }
   }, []);
@@ -34,9 +40,11 @@ function App() {
       useGameStore.setState({
         roomId: data.roomId,
         roomCode: data.roomCode,
+        isPrivate: Boolean(data.isPrivate),
         opponentName: data.opponentName,
         waitingForOpponent: true,
         playerJoined: false,
+        joinError: null,
         notification: { message: `ルーム「${data.roomCode}」に参加しました！`, timestamp: Date.now() },
       });
     }
@@ -109,10 +117,24 @@ function App() {
   }, []);
 
   const handleJoinFailed = useCallback((data) => {
+    // Keep the failure on the store so the menu can return to the join form
+    // (instead of the main menu) and explain what went wrong there.
     useGameStore.getState().resetMultiplayerState();
     useGameStore.setState({
       mode: 'menu',
-      notification: { message: data?.message || 'ルームに参加できませんでした', timestamp: Date.now() },
+      joinError: {
+        message: data?.message || 'ルームに参加できませんでした',
+        reason: data?.reason || 'failed',
+        timestamp: Date.now(),
+      },
+    });
+  }, []);
+
+  const handleRoomCreateFailed = useCallback((data) => {
+    useGameStore.getState().resetMultiplayerState();
+    useGameStore.setState({
+      mode: 'menu',
+      notification: { message: data?.message || 'ルームを作成できませんでした', timestamp: Date.now() },
     });
   }, []);
 
@@ -155,6 +177,7 @@ function App() {
       onOpponentLeft: handleOpponentLeft,
       onRoomClosed: handleRoomClosed,
       onJoinFailed: handleJoinFailed,
+      onRoomCreateFailed: handleRoomCreateFailed,
       onError: handleError,
     });
 
@@ -170,7 +193,7 @@ function App() {
   }, [
     handleRoomCreated, handleJoinedRoom, handlePlayerJoined, handleGameStart,
     handleMoveApplied, handleGameEnd, handleOpponentLeft, handleRoomClosed,
-    handleJoinFailed, handleError, handleDisconnect, handleReconnect,
+    handleJoinFailed, handleRoomCreateFailed, handleError, handleDisconnect, handleReconnect,
   ]);
 
   // Menu is shown while in the menu or while waiting in a lobby;

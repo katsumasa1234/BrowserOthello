@@ -3,12 +3,17 @@ import useGameStore from '../store/game.js';
 import './Menu.css';
 
 export default function Menu() {
-  const [view, setView] = useState('main');
   const [difficulty, setDifficulty] = useState('medium');
   const [myColor, setMyColor] = useState('BLACK');
   const [playerName, setPlayerName] = useState('');
   const [roomCodeInput, setRoomCodeInput] = useState('');
   const [copied, setCopied] = useState(false);
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [roomPasswordInput, setRoomPasswordInput] = useState('');
+  const [joinPasswordInput, setJoinPasswordInput] = useState('');
+  const [copiedPassword, setCopiedPassword] = useState(false);
+  // 参加に失敗した直後にメニューへ戻った場合は、参加フォームから再開する
+  const [view, setView] = useState(() => (useGameStore.getState().joinError ? 'multiplayer-join' : 'main'));
 
   const {
     startAIGame,
@@ -23,6 +28,9 @@ export default function Menu() {
     playerName: storePlayerName,
     playerJoined,
     isHost,
+    isPrivate: storeIsPrivate,
+    roomPassword: storeRoomPassword,
+    joinError,
     notification,
     clearNotification,
   } = useGameStore();
@@ -50,23 +58,29 @@ export default function Menu() {
     }
   }, [storePlayerName]);
 
-  // 待機画面にいるのにストア側が待機状態でない場合（参加失敗・ルーム閉鎖・キャンセル等）はメインメニューへ戻る
+  // 待機画面にいるのにストア側が待機状態でない場合（参加失敗・ルーム閉鎖・キャンセル等）はメニューへ戻る
   useEffect(() => {
     if (view === 'waiting' && !waitingForOpponent) {
-      setView('main');
+      // 参加に失敗した場合は、入力し直せるよう参加フォームへ戻す
+      setView(joinError ? 'multiplayer-join' : 'main');
     }
-  }, [view, waitingForOpponent]);
+  }, [view, waitingForOpponent, joinError]);
+
+  const clearJoinError = () => {
+    if (joinError) useGameStore.setState({ joinError: null });
+  };
 
   const handleCreateRoom = () => {
     if (!playerName.trim()) return;
+    if (isPrivate && !roomPasswordInput.trim()) return;
     setView('waiting');
-    startMultiplayerCreate(playerName.trim());
+    startMultiplayerCreate(playerName.trim(), { isPrivate, password: roomPasswordInput.trim() });
   };
 
   const handleJoinRoom = () => {
     if (!playerName.trim() || roomCodeInput.length !== 6) return;
     setView('waiting');
-    joinMultiplayer(roomCodeInput.toUpperCase(), playerName.trim());
+    joinMultiplayer(roomCodeInput.toUpperCase(), playerName.trim(), joinPasswordInput.trim());
   };
 
   const handleMatchmaking = () => {
@@ -92,7 +106,15 @@ export default function Menu() {
     navigator.clipboard.writeText(storeRoomCode).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
-    });
+    }).catch(() => {});
+  };
+
+  const handleCopyPassword = () => {
+    if (!storeRoomPassword) return;
+    navigator.clipboard.writeText(storeRoomPassword).then(() => {
+      setCopiedPassword(true);
+      setTimeout(() => setCopiedPassword(false), 1500);
+    }).catch(() => {});
   };
 
   const isWaitingView = view === 'waiting' && waitingForOpponent;
@@ -192,13 +214,50 @@ export default function Menu() {
             />
           </div>
 
+          <div className="form-group">
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={isPrivate}
+                onChange={(e) => {
+                  setIsPrivate(e.target.checked);
+                  if (!e.target.checked) setRoomPasswordInput('');
+                }}
+              />
+              <span>プライベートルームにする</span>
+            </label>
+
+            {isPrivate && (
+              <>
+                <input
+                  type="text"
+                  value={roomPasswordInput}
+                  onChange={(e) => setRoomPasswordInput(e.target.value.slice(0, 24))}
+                  placeholder="パスワード（1〜24文字）"
+                  maxLength={24}
+                  className="password-input"
+                />
+                <p className="field-hint">
+                  ルームコードに加えて、このパスワードを知る人だけが参加できます。
+                </p>
+              </>
+            )}
+          </div>
+
           <div className="menu-actions vertical">
-            <button className="btn btn-primary" onClick={handleCreateRoom}>
-              ルームを作成する
+            <button
+              className="btn btn-primary"
+              onClick={handleCreateRoom}
+              disabled={playerName.trim().length === 0 || (isPrivate && roomPasswordInput.trim().length === 0)}
+            >
+              {isPrivate ? 'プライベートルームを作成する' : 'ルームを作成する'}
             </button>
             <button
               className="btn btn-secondary"
-              onClick={() => setView('multiplayer-join')}
+              onClick={() => {
+                clearJoinError();
+                setView('multiplayer-join');
+              }}
             >
               ルームに参加する
             </button>
@@ -217,6 +276,8 @@ export default function Menu() {
       {view === 'multiplayer-join' && (
         <div className="menu-section">
           <h2>ルームに参加</h2>
+
+          {joinError && <p className="form-error">{joinError.message}</p>}
 
           <div className="form-group">
             <label>プレイヤー名</label>
@@ -241,6 +302,19 @@ export default function Menu() {
             />
           </div>
 
+          <div className="form-group">
+            <label>ルームパスワード</label>
+            <input
+              type="text"
+              value={joinPasswordInput}
+              onChange={(e) => setJoinPasswordInput(e.target.value.slice(0, 24))}
+              placeholder="プライベートルームの場合のみ入力"
+              maxLength={24}
+              className="password-input"
+            />
+            <p className="field-hint">プライベートルームは、コードとパスワードの両方が必要です。</p>
+          </div>
+
           <div className="menu-actions">
             <button
               className="btn btn-primary"
@@ -249,7 +323,13 @@ export default function Menu() {
             >
               参加する
             </button>
-            <button className="btn btn-secondary" onClick={() => setView('multiplayer-options')}>
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                clearJoinError();
+                setView('multiplayer-options');
+              }}
+            >
               戻る
             </button>
           </div>
@@ -270,7 +350,21 @@ export default function Menu() {
                     {copied ? 'コピーしました' : 'コピー'}
                   </button>
                 </div>
-                <p className="hint">このコードを相手に伝えてください</p>
+                {storeIsPrivate && (
+                  <>
+                    <p className="room-password-label">
+                      <span className="private-badge">🔒 プライベートルーム</span>
+                      パスワード
+                    </p>
+                    <div className="code-box">
+                      <span className="code-text password-text">{storeRoomPassword}</span>
+                      <button className="copy-btn" onClick={handleCopyPassword}>
+                        {copiedPassword ? 'コピーしました' : 'コピー'}
+                      </button>
+                    </div>
+                  </>
+                )}
+                <p className="hint">このコード{storeIsPrivate ? 'とパスワード' : ''}を相手に伝えてください</p>
               </div>
             </>
           )}
@@ -283,6 +377,11 @@ export default function Menu() {
                 <div className="code-box">
                   <span className="code-text">{storeRoomCode}</span>
                 </div>
+                {storeIsPrivate && (
+                  <p className="room-password-label">
+                    <span className="private-badge">🔒 プライベートルーム</span>
+                  </p>
+                )}
               </div>
               <button
                 className="btn btn-primary start-game-btn"
