@@ -287,10 +287,21 @@
   box-shadow: 2px 3px 6px rgba(0, 0, 0, 0.3), inset 0 -1px 2px rgba(255, 255, 255, 0.5);
 }
 
+/* 石を置いた／ひっくり返った瞬間の演出（石のみ。セルの緑は動かさない） */
+.stone.just-placed {
+  animation: placeStone 0.25s ease-out;
+}
+
 @keyframes placeStone {
   0%   { transform: scale(0.3) rotate(-90deg); opacity: 0.4; }
-  60%  { transform: scale(1.08) rotate(0deg);   opacity: 1; }
-  100% { transform: scale(1)    rotate(0deg);   animation-fill-mode: forwards; opacity: 1; }
+  60%  { transform: scale(1.08) rotate(0deg);  opacity: 1; }
+  100% { transform: scale(1) rotate(0deg);     opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stone.just-placed {
+    animation: none;
+  }
 }
 
 .last-move::before {

@@ -12,23 +12,25 @@ export default function GameBoard() {
     multiplayerLeft, multiplayerLeftMessage, mpMovePending, aiThinking,
   } = useGameStore();
 
-  // Diff the board each time the game state changes, for placement animations
-  const prevBoardRef = useRef(null);
+  // Diff the board each time the game state changes, for placement animations.
+  // StrictMode renders twice in dev, so the diff is cached per game object -
+  // otherwise the second render sees no change and dev never animates (prod did).
+  const prevRef = useRef({ game: null, cells: new Set(), board: null });
   const changedCells = useMemo(() => {
-    if (!game) return new Set();
-    const cache = new Set();
-    const prev = prevBoardRef.current;
-    if (prev) {
+    const prev = prevRef.current;
+    if (prev.game === game) return prev.cells;
+    const cells = new Set();
+    if (prev.board && game) {
       for (let r = 0; r < BOARD_SIZE; r++) {
         for (let c = 0; c < BOARD_SIZE; c++) {
-          if (prev[r][c] !== game.board[r][c]) {
-            cache.add(`${r}-${c}`);
+          if (prev.board[r][c] !== game.board[r][c]) {
+            cells.add(`${r}-${c}`);
           }
         }
       }
     }
-    prevBoardRef.current = game.board;
-    return cache;
+    prevRef.current = { game, cells, board: game ? game.board : null };
+    return cells;
   }, [game]);
 
   if (!game) return null;
@@ -64,18 +66,22 @@ export default function GameBoard() {
     if (isLastMove) cellClass += ' last-move';
 
     const hasStone = value === BLACK || value === WHITE;
-    const isNew = changedCells.has(`${row}-${col}`);
-    const animStyle = hasStone && isNew ? { animation: 'placeStone 0.25s ease-out' } : undefined;
+    // 回転・拡大は「石」だけに掛ける。セルに掛けると盤の緑のマス目まで回転して見える
+    const isNew = hasStone && changedCells.has(`${row}-${col}`);
 
     return (
       <div
         key={`${row}-${col}`}
         className={cellClass}
-        style={animStyle}
         onClick={() => handleCellClick(row, col)}
         aria-label={`${row + 1}行目 ${col + 1}列目, ${value === BLACK ? '黒' : value === WHITE ? '白' : '空'}`}
       >
-        {hasStone && <div className={`stone ${value === BLACK ? 'black-stone' : 'white-stone'}`} />}
+        {hasStone && (
+          <div
+            key={`${value}-${isNew}`}
+            className={`stone ${value === BLACK ? 'black-stone' : 'white-stone'}${isNew ? ' just-placed' : ''}`}
+          />
+        )}
       </div>
     );
   };
