@@ -97,6 +97,12 @@
   color: white;
 }
 
+.difficulty-hint {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
 .color-btn {
   flex: 1;
   padding: 0.75rem;
@@ -245,4 +251,57 @@
 .btn-home:hover {
   opacity: 0.85;
   transform: translateY(-1px);
+}
+
+/* ===== 待機画面 ===== */
+.waiting-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.info-text {
+  color: var(--text-secondary);
+  margin-top: 0.5rem;
+}
+
+.start-game-btn {
+  margin-top: 1rem;
+  padding: 1rem 2rem;
+  font-size: 1.1rem;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ===== メインメニュー内のトースト通知 ===== */
+.menu .notification {
+  background: var(--primary-color);
+  color: white;
+  padding: 0.75rem 2.5rem 0.75rem 1rem;
+  border-radius: 10px;
+  margin-bottom: 1rem;
+  position: relative;
+  cursor: pointer;
+  animation: slideDown 0.3s ease-out;
+}
+
+@keyframes slideDown {
+  from { transform: translateY(-10px); opacity: 0; }
+  to   { transform: translateY(0);    opacity: 1; }
+}
+
+.menu .close-btn {
+  position: absolute;
+  right: 0.5rem;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  color: white;
+  font-size: 1.2rem;
+  cursor: pointer;
+  padding: 0.25rem 0.5rem;
 }

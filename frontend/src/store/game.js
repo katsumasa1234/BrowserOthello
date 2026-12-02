@@ -19,22 +19,18 @@ export function clearSocketHandlers() {
   registeredListeners.length = 0;
 }
 
-function addListener(eventName, handler) {
-  socket.on(eventName, handler);
-  registeredListeners.push({ eventName, handler });
-}
-
 export function setSocketHandlers(handlers) {
   const eventMap = {
     onRoomCreated: 'room-created',
     onJoinedRoom: 'joined-room',
     onPlayerJoined: 'player-joined',
     onGameStart: 'game-start',
-    onOpponentMove: 'opponent-move',
-    onStonePlaced: 'stone-placed',
+    onMoveApplied: 'move-applied',
     onGameEnd: 'game-end',
     onError: 'error',
     onOpponentLeft: 'opponent-left',
+    onRoomClosed: 'room-closed',
+    onJoinFailed: 'join-failed',
   };
 
   for (const [handlerName, eventName] of Object.entries(eventMap)) {
@@ -45,8 +41,6 @@ export function setSocketHandlers(handlers) {
       registeredListeners.push({ eventName, handler });
     }
   }
-
-  return () => {};
 }
 
 // Helper: ensure socket is connected, wait up to 10 seconds
@@ -88,7 +82,6 @@ function connectSocketAndWait() {
 
 const useGameStore = create((set, get) => ({
   game: null,
-  gameResult: null, // { winnerColor, blackScore, whiteScore, isDraw } - stored even after game ends
   mode: 'menu',
   difficulty: 'medium',
   myColor: BLACK,
@@ -99,9 +92,11 @@ const useGameStore = create((set, get) => ({
   playerJoined: false, // host: has opponent joined?
   waitingForOpponent: false,
   playerName: '',
-  showMenu: true,
   notification: null,
-  multiplayerLeft: false, // track if current player left the game (not disconnect)
+  multiplayerLeft: false, // multiplayer session ended (opponent left / disconnect)
+  multiplayerLeftMessage: null,
+  mpMovePending: false, // true while waiting for the server to confirm a move
+  aiThinking: false,   // true while the AI is computing a move (expert level can take seconds)
   connected: socket.connected,
 
   setNotification: (notif) => set({ notification: notif }),
@@ -117,22 +112,25 @@ const useGameStore = create((set, get) => ({
       playerJoined: false,
       waitingForOpponent: false,
       multiplayerLeft: false,
+      multiplayerLeftMessage: null,
+      mpMovePending: false,
     });
   },
 
   startAIGame: (difficulty, color = BLACK) => {
+    cancelAiSearch(); // abandon a search left over from a previous game
     set({
       mode: 'ai',
       game: cloneGame(createGame()),
       difficulty,
       myColor: color,
-      showMenu: false,
       notification: null,
       waitingForOpponent: false,
       roomId: null,
       roomCode: null,
-      gameResult: null,
       multiplayerLeft: false,
+      multiplayerLeftMessage: null,
+      mpMovePending: false,
     });
 
     if (color === WHITE) {
@@ -141,82 +139,83 @@ const useGameStore = create((set, get) => ({
   },
 
   startMultiplayerCreate: async (playerName) => {
+    set({
+      playerName,
+      isHost: true,
+      waitingForOpponent: true,
+      notification: null,
+      roomId: null,
+      roomCode: null,
+      opponentName: null,
+      playerJoined: false,
+      multiplayerLeft: false,
+      multiplayerLeftMessage: null,
+      mpMovePending: false,
+    });
     try {
       const sock = await connectSocketAndWait();
 
-      set({
-        mode: 'multiplayer',
-        playerName,
-        isHost: true,
-        waitingForOpponent: true,
-        showMenu: false,
-        notification: null,
-        roomId: null,
-        roomCode: null,
-        opponentName: null,
-        playerJoined: false,
-        gameResult: null,
-        multiplayerLeft: false,
-      });
+      set({ mode: 'multiplayer' });
 
       sock.emit('create-room', { playerName });
     } catch (err) {
       set({
         waitingForOpponent: false,
         mode: 'menu',
-        notification: { message: `接続エラー: サーバーに接続できません`, timestamp: Date.now() },
+        notification: { message: '接続エラー: サーバーに接続できません', timestamp: Date.now() },
       });
     }
   },
 
   joinMultiplayer: async (roomCode, playerName) => {
+    set({
+      playerName,
+      roomCode,
+      isHost: false,
+      waitingForOpponent: true,
+      notification: null,
+      multiplayerLeft: false,
+      multiplayerLeftMessage: null,
+      mpMovePending: false,
+    });
     try {
       const sock = await connectSocketAndWait();
 
-      set({
-        mode: 'multiplayer',
-        playerName,
-        roomCode,
-        isHost: false,
-        waitingForOpponent: true,
-        showMenu: false,
-        notification: null,
-        gameResult: null,
-        multiplayerLeft: false,
-      });
+      set({ mode: 'multiplayer' });
 
       sock.emit('join-room', { roomCode, playerName });
     } catch (err) {
       set({
         waitingForOpponent: false,
         mode: 'menu',
-        notification: { message: `接続エラー: サーバーに接続できません`, timestamp: Date.now() },
+        notification: { message: '接続エラー: サーバーに接続できません', timestamp: Date.now() },
       });
     }
   },
 
   findOpponent: async (playerName) => {
+    set({
+      playerName,
+      isHost: false,
+      waitingForOpponent: true,
+      roomId: null,
+      roomCode: null,
+      notification: null,
+      multiplayerLeft: false,
+      multiplayerLeftMessage: null,
+      mpMovePending: false,
+    });
     try {
       const sock = await connectSocketAndWait();
 
-      set({
-        mode: 'multiplayer',
-        playerName,
-        isHost: false,
-        waitingForOpponent: true,
-        showMenu: false,
-        roomId: null,
-        roomCode: null,
-        gameResult: null,
-        multiplayerLeft: false,
-      });
+      set({ mode: 'multiplayer' });
 
       sock.emit('find-opponent', { playerName });
     } catch (err) {
       set({
         waitingForOpponent: false,
         mode: 'menu',
-        notification: { message: `接続エラー: サーバーに接続できません`, timestamp: Date.now() },
+        notification: { message: '接続エラー: サーバーに接続できません', timestamp: Date.now() },
       });
     }
   },
@@ -228,6 +227,16 @@ const useGameStore = create((set, get) => ({
     } catch (err) {
       set({ notification: { message: '接続に失敗しました', timestamp: Date.now() } });
     }
+  },
+
+  // Called from lobby / waiting screens
+  cancelMatchmaking: () => {
+    if (socket.connected) {
+      socket.emit('cancel-matchmaking');
+      socket.emit('leave-room');
+    }
+    get().resetMultiplayerState();
+    set({ mode: 'menu', notification: { message: 'マッチングをキャンセルしました', timestamp: Date.now() } });
   },
 
   placeStone: (row, col) => {
@@ -248,93 +257,65 @@ const useGameStore = create((set, get) => ({
       }
     } else {
       // Multiplayer mode - send to server
+      if (state.mpMovePending || !socket.connected) return;
+      if (state.game.currentPlayer !== state.myColor) return;
+
       const isValid = state.game.validMoves.some(m => m.row === row && m.col === col);
       if (!isValid) return;
 
+      set({ mpMovePending: true });
       socket.emit('place-stone', {
         roomId: state.roomId,
-        move: { row, col }
+        move: { row, col },
       });
     }
   },
 
+  // Return to the main menu from any state
   leaveGame: () => {
     const state = get();
+    cancelAiSearch(); // stop any AI search that is still running
 
-    if (state.mode === 'ai') {
-      // AI game - just return to menu
-      set({
-        mode: 'menu',
-        game: null,
-        showMenu: true,
-        roomId: null,
-        roomCode: null,
-        waitingForOpponent: false,
-        multiplayerLeft: false,
-      });
-    } else if (state.mode === 'multiplayer' && state.game) {
-      // Multiplayer game in progress - notify server of disconnect
-      if (socket.connected) {
-        socket.emit('leave-room');
-      }
-      // Return to main menu
-      useGameStore.getState().resetMultiplayerState();
-      set({
-        mode: 'menu',
-        game: null,
-        showMenu: true,
-      });
-    } else if (state.mode === 'multiplayer') {
-      // Was in lobby/waiting - just reset
-      useGameStore.getState().resetMultiplayerState();
-      set({ mode: 'menu', showMenu: true });
+    if (state.mode === 'multiplayer' && socket.connected) {
+      socket.emit('leave-room');
     }
-  },
-
-  disconnectFromGame: () => {
-    const state = get();
-    if (state.mode === 'multiplayer' && state.game) {
-      // Opponent disconnected - return to menu
-      useGameStore.getState().resetMultiplayerState();
-      set({
-        mode: 'menu',
-        game: null,
-        showMenu: true,
-        notification: { message: '相手が接続を切断しました', timestamp: Date.now() },
-      });
-    } else if (state.mode === 'multiplayer') {
-      useGameStore.getState().resetMultiplayerState();
-      set({ mode: 'menu', showMenu: true });
-    }
-  },
-
-  returnToMenu: () => {
-    // Safe way to return to main menu from any state
-    useGameStore.getState().resetMultiplayerState();
+    state.resetMultiplayerState();
     set({
       mode: 'menu',
       game: null,
-      gameResult: null,
-      showMenu: true,
+      notification: null,
     });
   },
 
   clearNotification: () => set({ notification: null }),
 }));
 
-// Expose socket getter for components that need to emit events directly
-useGameStore.getState()._getSocket = () => socket;
+// Module-level AI move function uses getState() which is available on the created store.
+// The search itself runs in a Web Worker: the strongest level spends up to a few
+// seconds per move, and off the main thread the board/animations never freeze.
+let aiWorker = null;
+let aiSearchId = 0;
 
-// Cancel matchmaking from queue
-useGameStore.cancelMatchmaking = () => {
+function getAiWorker() {
+  if (aiWorker) return aiWorker;
   try {
-    socket.emit('cancel-matchmaking');
-  } catch (e) { /* ignore emit errors */ }
-  resetMultiplayerState();
-  set({ mode: 'menu', waitingForOpponent: false, showMenu: true });
-};
+    aiWorker = new Worker(new URL('../ai/ai.worker.js', import.meta.url), { type: 'module' });
+  } catch {
+    aiWorker = null; // Worker unavailable -> search on the main thread
+  }
+  return aiWorker;
+}
 
-// Module-level AI move function uses getState() which is available on the created store
+// Drop any in-flight search (new game started, board left, ...)
+function cancelAiSearch() {
+  aiSearchId++;
+  if (aiWorker) {
+    aiWorker.terminate();
+    aiWorker = null;
+  }
+  useGameStore.setState({ aiThinking: false });
+}
+
 function aiMove() {
   const state = useGameStore.getState();
   const { game, mode, myColor, difficulty } = state;
@@ -343,17 +324,47 @@ function aiMove() {
   const aiColor = myColor === BLACK ? WHITE : BLACK;
   if (game.currentPlayer !== aiColor) return;
 
-  const move = getAIMove(game, aiColor, difficulty);
+  const searchId = ++aiSearchId;
+  useGameStore.setState({ aiThinking: true });
 
-  if (move) {
-    const newGame = applyMove(game, move);
+  const applyAiMove = (move) => {
+    if (searchId !== aiSearchId) return; // stale answer, the game has moved on
+    useGameStore.setState({ aiThinking: false });
+
+    const cur = useGameStore.getState();
+    // The game may have changed (new game, left, game over) while thinking
+    if (!cur.game || cur.mode !== 'ai' || cur.game.gameOver || cur.game.currentPlayer !== aiColor) return;
+    if (!move) return;
+
+    const newGame = applyMove(cur.game, move);
     useGameStore.setState({ game: cloneGame(newGame), notification: null });
 
     // If AI played and now it's again the AI's turn (auto-pass by opponent), keep going
     if (newGame.currentPlayer === aiColor && !newGame.gameOver) {
       setTimeout(() => aiMove(), 300);
     }
+  };
+
+  const worker = getAiWorker();
+  if (!worker) {
+    applyAiMove(getAIMove(game, aiColor, difficulty));
+    return;
   }
+
+  worker.onmessage = (event) => {
+    if (event.data?.searchId === searchId) applyAiMove(event.data.move);
+  };
+  worker.onerror = () => {
+    // Worker failed to load/run - search on the main thread instead
+    if (aiWorker === worker) {
+      worker.terminate();
+      aiWorker = null;
+    }
+    applyAiMove(getAIMove(game, aiColor, difficulty));
+  };
+
+  // One tick first so the "thinking" state reaches the screen before the search runs
+  setTimeout(() => worker.postMessage({ searchId, game, player: aiColor, difficulty }), 30);
 }
 
 export default useGameStore;

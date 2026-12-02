@@ -5,12 +5,7 @@ import Menu from './components/Menu';
 import GameBoard from './components/GameBoard';
 
 function App() {
-  const {
-    mode, game, notification, setNotification,
-    disconnectFromGame, returnToMenu, playerJoined, roomId, roomCode, waitingForOpponent, multiplayerLeft
-  } = useGameStore();
-
-  console.log('[App] Rendered - game:', !!game, 'mode:', mode, 'playerJoined:', playerJoined, 'multiplayerLeft:', multiplayerLeft);
+  const { mode, game, notification, setNotification, waitingForOpponent } = useGameStore();
 
   // Show toast notification for a few seconds
   useEffect(() => {
@@ -21,14 +16,7 @@ function App() {
     return () => clearTimeout(timer);
   }, [notification]);
 
-  // Clear old handlers before setting new ones
-  useEffect(() => {
-    clearSocketHandlers();
-    return () => clearSocketHandlers();
-  }, []);
-
   const handleRoomCreated = useCallback((data) => {
-    console.log('[App] Room created:', data);
     if (data && data.roomCode) {
       useGameStore.setState({
         roomId: data.roomId,
@@ -42,7 +30,6 @@ function App() {
   }, []);
 
   const handleJoinedRoom = useCallback((data) => {
-    console.log('[App] Joined room:', data);
     if (data && data.roomCode) {
       useGameStore.setState({
         roomId: data.roomId,
@@ -56,16 +43,15 @@ function App() {
   }, []);
 
   const handlePlayerJoined = useCallback((data) => {
-    console.log('[App] Player joined:', data);
     if (data && data.isHost) {
-      useGameStore.setState({ playerJoined: true, notification: { message: '相手が参加しました！ゲーム開始できます', timestamp: Date.now() } });
-    } else if (data && !data.isHost) {
-      useGameStore.setState({ opponentName: data.player, notification: { message: 'ホストがゲームを開始するまでお待ちください', timestamp: Date.now() } });
+      useGameStore.setState({
+        playerJoined: true,
+        notification: { message: '相手が参加しました！ゲーム開始できます', timestamp: Date.now() },
+      });
     }
   }, []);
 
   const handleGameStart = useCallback((data) => {
-    console.log('[App] Game start:', data);
     useGameStore.setState({
       game: data.game,
       myColor: data.myColor,
@@ -73,77 +59,105 @@ function App() {
       roomId: data.roomId,
       waitingForOpponent: false,
       playerJoined: false,
+      mpMovePending: false,
       notification: { message: 'ゲームスタート！', timestamp: Date.now() },
     });
   }, []);
 
-  const handleOpponentMove = useCallback((data) => {
-    useGameStore.setState({ game: data.newGame });
-  }, []);
-
-  const handleStonePlaced = useCallback((data) => {
-    useGameStore.setState({ game: data.newGame });
-  }, []);
-
-  const handleOpponentLeft = useCallback((data) => {
-    console.log('[App] Opponent left:', data);
-    useGameStore.setState({
-      notification: { message: data.message || '相手が離脱しました', timestamp: Date.now() },
-      multiplayerLeft: true,
-    });
+  const handleMoveApplied = useCallback((data) => {
+    if (data && data.newGame) {
+      useGameStore.setState({ game: data.newGame, mpMovePending: false, notification: null });
+    } else {
+      useGameStore.setState({ mpMovePending: false });
+    }
   }, []);
 
   const handleGameEnd = useCallback((data) => {
-    console.log('[App] Game end:', data);
     useGameStore.setState({
       game: data.game,
       waitingForOpponent: false,
       playerJoined: false,
+      mpMovePending: false,
+    });
+  }, []);
+
+  const handleOpponentLeft = useCallback((data) => {
+    useGameStore.setState({
+      notification: { message: data?.message || '相手が離脱しました', timestamp: Date.now() },
+      multiplayerLeft: true,
+      multiplayerLeftMessage: data?.message || '相手が離脱しました',
+      mpMovePending: false,
+    });
+  }, []);
+
+  const handleRoomClosed = useCallback((data) => {
+    const { game } = useGameStore.getState();
+    // If the game already finished, keep showing the result instead of bouncing to the menu
+    if (game && game.gameOver) {
+      useGameStore.setState({
+        mpMovePending: false,
+        notification: { message: data?.message || 'ルームが閉じられました', timestamp: Date.now() },
+      });
+      return;
+    }
+    useGameStore.getState().resetMultiplayerState();
+    useGameStore.setState({
+      mode: 'menu',
+      game: null,
+      notification: { message: data?.message || 'ルームが閉じられました', timestamp: Date.now() },
+    });
+  }, []);
+
+  const handleJoinFailed = useCallback((data) => {
+    useGameStore.getState().resetMultiplayerState();
+    useGameStore.setState({
+      mode: 'menu',
+      notification: { message: data?.message || 'ルームに参加できませんでした', timestamp: Date.now() },
     });
   }, []);
 
   const handleError = useCallback((data) => {
     if (data && data.message) {
+      useGameStore.setState({ mpMovePending: false });
       setNotification({ message: data.message, timestamp: Date.now() });
     }
   }, [setNotification]);
 
   const handleDisconnect = useCallback(() => {
-    console.log('[App] Socket disconnected');
     useGameStore.setState({ connected: false });
 
-    // If in active multiplayer game, show disconnect notification
-    if (mode === 'multiplayer' && game) {
+    const { mode: currentMode, game: currentGame } = useGameStore.getState();
+    if (currentMode === 'multiplayer' && currentGame) {
       useGameStore.setState({
-        notification: { message: '接続が切断されました。相手の動きは受け付けません', timestamp: Date.now() },
+        notification: { message: '接続が切断されました', timestamp: Date.now() },
         multiplayerLeft: true,
+        multiplayerLeftMessage: '接続が切断されました',
       });
-    } else if (mode === 'multiplayer' && !game) {
-      // Was in lobby or waiting - just return to menu
+    } else if (currentMode === 'multiplayer') {
       useGameStore.getState().resetMultiplayerState();
-      useGameStore.setState({ mode: 'menu', showMenu: true });
+      useGameStore.setState({ mode: 'menu' });
     }
-  }, [mode, game]);
+  }, []);
 
   const handleReconnect = useCallback(() => {
-    console.log('[App] Socket reconnected');
     useGameStore.setState({ connected: true });
   }, []);
 
+  // Register all socket handlers once on mount
   useEffect(() => {
     storeSetSocketHandlers({
       onRoomCreated: handleRoomCreated,
       onJoinedRoom: handleJoinedRoom,
       onPlayerJoined: handlePlayerJoined,
       onGameStart: handleGameStart,
-      onOpponentMove: handleOpponentMove,
-      onStonePlaced: handleStonePlaced,
-      onOpponentLeft: handleOpponentLeft,
+      onMoveApplied: handleMoveApplied,
       onGameEnd: handleGameEnd,
+      onOpponentLeft: handleOpponentLeft,
+      onRoomClosed: handleRoomClosed,
+      onJoinFailed: handleJoinFailed,
       onError: handleError,
     });
 
-    // Handle disconnection events separately
     const socket = socketService.getSocket();
     socket.on('disconnect', handleDisconnect);
     socket.on('reconnect', handleReconnect);
@@ -153,20 +167,17 @@ function App() {
       socket.off('disconnect', handleDisconnect);
       socket.off('reconnect', handleReconnect);
     };
-  }, [handleDisconnect, handleGameEnd]);
+  }, [
+    handleRoomCreated, handleJoinedRoom, handlePlayerJoined, handleGameStart,
+    handleMoveApplied, handleGameEnd, handleOpponentLeft, handleRoomClosed,
+    handleJoinFailed, handleError, handleDisconnect, handleReconnect,
+  ]);
 
-  // Determine what to show:
-  // - If in menu mode → Menu
-  // - If waitingForOpponent → Menu (showing waiting state)
-  // - Otherwise → GameBoard
-  const shouldShowMenu = mode === 'menu' || waitingForOpponent;
-  console.log('[App] Rendering - shouldShowMenu:', shouldShowMenu, 'mode:', mode, 'waiting:', waitingForOpponent, 'multiplayerLeft:', multiplayerLeft);
+  // Menu is shown while in the menu or while waiting in a lobby;
+  // the game board is shown once the game has started.
+  const shouldShowMenu = mode === 'menu' || waitingForOpponent || !game;
 
-  if (shouldShowMenu) {
-    return <Menu />;
-  }
-
-  return <GameBoard />;
+  return shouldShowMenu ? <Menu /> : <GameBoard />;
 }
 
 export default App;

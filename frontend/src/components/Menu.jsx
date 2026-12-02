@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import useGameStore from '../store/game.js';
 import './Menu.css';
 
@@ -8,6 +8,7 @@ export default function Menu() {
   const [myColor, setMyColor] = useState('BLACK');
   const [playerName, setPlayerName] = useState('');
   const [roomCodeInput, setRoomCodeInput] = useState('');
+  const [copied, setCopied] = useState(false);
 
   const {
     startAIGame,
@@ -15,15 +16,13 @@ export default function Menu() {
     joinMultiplayer,
     findOpponent,
     acceptGame,
+    cancelMatchmaking,
+    leaveGame,
     roomCode: storeRoomCode,
     waitingForOpponent,
     playerName: storePlayerName,
     playerJoined,
-    setWaitingForOpponent,
-    mode,
-    roomId: storeRoomId,
-    resetMultiplayerState,
-    returnToMenu,
+    isHost,
     notification,
     clearNotification,
   } = useGameStore();
@@ -32,60 +31,76 @@ export default function Menu() {
     { value: 'easy', label: '初級' },
     { value: 'medium', label: '中級' },
     { value: 'hard', label: '上級' },
+    { value: 'expert', label: '最強' },
   ];
 
-  // プレイヤー名の同期
+  // 選択された難易度の目安（最強は思考時間が長いので先に伝える）
+  const difficultyHints = {
+    hard: '1手あたり最大1秒で考えます。',
+    expert: '終盤は最後まで読む完全読み。1手あたり最大約2.5秒考えます。',
+  };
+
+  // プレイヤー名の初期同期（初回の一度だけ）。
+  // 毎回同期すると、ルーム作成後にストアへ保存された名前を入力欄から削除できなくなる。
+  const nameSyncedRef = useRef(false);
   useEffect(() => {
-    if (storePlayerName && !playerName) {
+    if (!nameSyncedRef.current && storePlayerName) {
+      nameSyncedRef.current = true;
       setPlayerName(storePlayerName);
     }
-  }, [storePlayerName, playerName]);
+  }, [storePlayerName]);
+
+  // 待機画面にいるのにストア側が待機状態でない場合（参加失敗・ルーム閉鎖・キャンセル等）はメインメニューへ戻る
+  useEffect(() => {
+    if (view === 'waiting' && !waitingForOpponent) {
+      setView('main');
+    }
+  }, [view, waitingForOpponent]);
 
   const handleCreateRoom = () => {
     if (!playerName.trim()) return;
-    setView('waiting-create');
+    setView('waiting');
     startMultiplayerCreate(playerName.trim());
   };
 
   const handleJoinRoom = () => {
     if (!playerName.trim() || roomCodeInput.length !== 6) return;
-    setView('waiting-join');
+    setView('waiting');
     joinMultiplayer(roomCodeInput.toUpperCase(), playerName.trim());
   };
 
   const handleMatchmaking = () => {
     if (!playerName.trim()) return;
-    setView('matchmaking');
+    setView('waiting');
     findOpponent(playerName.trim());
   };
 
   const handleBack = () => {
-    // マッチングキャンセル時はサーバーにも通知してキューから解除
-    if (view === 'matchmaking' && waitingForOpponent) {
-      useGameStore.cancelMatchmaking();
-    } else if (waitingForOpponent || storeRoomCode) {
-      // 部屋作成中・参加中は leave-room を送信
-      const socket = useGameStore.getState()._getSocket?.();
-      if (socket && socket.connected) {
-        socket.emit('leave-room');
-      }
-      useGameStore.getState().resetMultiplayerState();
-      setWaitingForOpponent(false);
+    // 待機中・ルーム作成中のキャンセルはストア経由でサーバーにも通知する
+    if (waitingForOpponent) {
+      cancelMatchmaking();
     }
-    
     setView('main');
   };
 
   const handleHome = () => {
-    // メインメニューに戻る（マルチプレイ状態も完全にリセット）
-    returnToMenu();
+    leaveGame();
     setView('main');
   };
+
+  const handleCopyCode = () => {
+    navigator.clipboard.writeText(storeRoomCode).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+  };
+
+  const isWaitingView = view === 'waiting' && waitingForOpponent;
 
   return (
     <div className="menu">
       {/* Toast notification */}
-      {notification && view === 'main' && (
+      {notification && (
         <div className="notification" onClick={clearNotification}>
           {typeof notification === 'string' ? notification : notification.message}
           <button className="close-btn" onClick={(e) => { e.stopPropagation(); clearNotification(); }}>&times;</button>
@@ -124,6 +139,9 @@ export default function Menu() {
                 </button>
               ))}
             </div>
+            {difficultyHints[difficulty] && (
+              <p className="difficulty-hint">{difficultyHints[difficulty]}</p>
+            )}
           </div>
 
           <div className="form-group">
@@ -151,7 +169,7 @@ export default function Menu() {
             >
               ゲーム開始
             </button>
-            <button className="btn btn-secondary" onClick={handleBack}>
+            <button className="btn btn-secondary" onClick={() => setView('main')}>
               戻る
             </button>
           </div>
@@ -238,80 +256,58 @@ export default function Menu() {
         </div>
       )}
 
-      {/* マッチング待ち / ルーム作成待ち */}
-      {(view === 'waiting-create' || view === 'waiting-join' || view === 'matchmaking') && (
+      {/* 待機画面（ルーム作成待ち / 参加待ち / マッチング） */}
+      {isWaitingView && (
         <div className="menu-section waiting-view">
-          {((view === 'waiting-create' && playerJoined) || (view === 'matchmaking')) && storeRoomCode ? (
-            <>
-              {(view === 'waiting-create' && !playerJoined) && (
-                <h2>相手を迎えています</h2>
-              )}
-              {((view === 'waiting-create' && playerJoined) || view === 'matchmaking') && (
-                <h2>準備完了！ゲーム開始します</h2>
-              )}
-              {view !== 'matchmaking' && (
-                <div className="room-code-display">
-                  <p>ルームコード</p>
-                  <div className="code-box">
-                    <span className="code-text">{storeRoomCode}</span>
-                    <button
-                      className="copy-btn"
-                      onClick={() => {
-                        navigator.clipboard.writeText(storeRoomCode);
-                      }}
-                    >
-                      コピー
-                    </button>
-                  </div>
-                </div>
-              )}
-              <button
-                className="btn btn-primary start-game-btn"
-                onClick={() => {
-                  acceptGame(storeRoomCode);
-                }}
-              >
-                ゲーム開始する
-              </button>
-            </>
-          ) : view === 'waiting-create' && storeRoomCode ? (
+          {isHost && storeRoomCode && !playerJoined && (
             <>
               <h2>相手を迎えています</h2>
               <div className="room-code-display">
                 <p>ルームコード</p>
                 <div className="code-box">
                   <span className="code-text">{storeRoomCode}</span>
-                  <button
-                    className="copy-btn"
-                    onClick={() => {
-                      navigator.clipboard.writeText(storeRoomCode);
-                    }}
-                  >
-                    コピー
+                  <button className="copy-btn" onClick={handleCopyCode}>
+                    {copied ? 'コピーしました' : 'コピー'}
                   </button>
                 </div>
                 <p className="hint">このコードを相手に伝えてください</p>
               </div>
             </>
-          ) : view === 'waiting-create' ? (
+          )}
+
+          {isHost && playerJoined && (
+            <>
+              <h2>準備完了！</h2>
+              <div className="room-code-display">
+                <p>ルームコード</p>
+                <div className="code-box">
+                  <span className="code-text">{storeRoomCode}</span>
+                </div>
+              </div>
+              <button
+                className="btn btn-primary start-game-btn"
+                onClick={() => acceptGame(storeRoomCode)}
+              >
+                ゲーム開始する
+              </button>
+            </>
+          )}
+
+          {!isHost && (
+            <>
+              <h2>相手を待っています...</h2>
+              <p className="info-text">
+                {storeRoomCode
+                  ? `ルーム「${storeRoomCode}」に接続しました。相手の準備が整えばゲームが始まります`
+                  : 'マッチ相手を探しています...'}
+              </p>
+            </>
+          )}
+
+          {isHost && !storeRoomCode && (
             <>
               <h2>ルームを作成中...</h2>
               <p className="info-text">少しお待ちください</p>
-            </>
-          ) : view === 'waiting-join' && !storeRoomCode ? (
-            <>
-              <h2>部屋に参加しています</h2>
-              <p className="info-text">相手の準備を整えたら、ゲームが始まります</p>
-            </>
-          ) : view === 'matchmaking' ? (
-            <>
-              <h2>マッチ相手を探しています...</h2>
-              <p className="info-text">少しお待ちください</p>
-            </>
-          ) : (
-            <>
-              <h2>相手と接続しています</h2>
-              <p className="info-text">ゲームが始まるまでお待ちください</p>
             </>
           )}
 
