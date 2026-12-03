@@ -17,41 +17,45 @@
   flex-shrink: 0;
 }
 
-.notification {
-  background: var(--primary-color);
-  color: white;
-  padding: clamp(0.5rem, 1.5vw, 0.75rem) clamp(0.75rem, 2vw, 1rem);
-  border-radius: 10px;
-  margin-bottom: 0.75rem;
+/* パスの表示。盤に重ねる（absolute）ので、周囲のレイアウトを動かさない */
+.board-container {
   position: relative;
-  cursor: pointer;
-  font-size: clamp(0.85rem, 2vw, 1rem);
-  box-shadow: 0 2px 8px rgba(91, 168, 199, 0.3);
-  animation: slideDown 0.3s ease-out;
 }
 
-@keyframes slideDown {
-  from { transform: translateY(-10px); opacity: 0; }
-  to   { transform: translateY(0);    opacity: 1; }
-}
-
-.close-btn {
+.pass-flash {
   position: absolute;
-  right: 0.5rem;
   top: 50%;
-  transform: translateY(-50%);
-  background: none;
-  border: none;
-  color: white;
-  font-size: clamp(1rem, 2.5vw, 1.2rem);
-  cursor: pointer;
-  padding: 0.25rem 0.5rem;
-  border-radius: 4px;
-  transition: background 0.15s;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.75rem 1.5rem;
+  border-radius: 14px;
+  background: rgba(44, 62, 80, 0.86);
+  color: #fff;
+  pointer-events: none;
+  animation: passFlash 1.7s ease-out forwards;
 }
 
-.close-btn:hover {
-  background: rgba(255, 255, 255, 0.15);
+.pass-flash-title {
+  font-size: clamp(1.4rem, 4vw, 2rem);
+  font-weight: 700;
+  letter-spacing: 0.2em;
+}
+
+.pass-flash-sub {
+  font-size: clamp(0.75rem, 1.8vw, 0.9rem);
+  opacity: 0.9;
+}
+
+@keyframes passFlash {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.85); }
+  15%  { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  75%  { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1); }
 }
 
 .mode-info {
@@ -88,6 +92,7 @@
 }
 
 .player-score {
+  position: relative;
   display: flex;
   align-items: center;
   gap: clamp(0.35rem, 1vw, 0.6rem);
@@ -95,6 +100,19 @@
   border-radius: 10px;
   transition: background 0.3s ease, box-shadow 0.3s ease;
   background: transparent;
+}
+
+/* パス回数。絶対配置なので、表示されたときでもスコア行の幅は動かない */
+.pass-badge {
+  position: absolute;
+  top: -0.35rem;
+  right: -0.2rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 6px;
+  background: #f0a202;
+  color: #fff;
+  font-size: 0.7rem;
+  white-space: nowrap;
 }
 
 .player-score.active {
@@ -302,6 +320,10 @@
   .stone.just-placed {
     animation: none;
   }
+
+  .pass-flash {
+    animation: none;
+  }
 }
 
 .last-move::before {
@@ -318,19 +340,22 @@
 
 
 /* ===== 接続切断バナー ===== */
+/* 固定表示：盤やヘッダーを押し下げず、他のレイアウトを動かさない */
 .disconnect-banner {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 150;
   background: #fff3e0;
   color: #e65100;
   padding: clamp(0.5rem, 1.5vw, 0.75rem) clamp(0.75rem, 2vw, 1rem);
-  border-radius: 10px;
-  margin-bottom: 0.75rem;
-  position: relative;
   font-size: clamp(0.85rem, 2vw, 1rem);
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 0.75rem;
-  box-shadow: 0 2px 8px rgba(230, 81, 0, 0.15);
+  box-shadow: 0 -2px 12px rgba(230, 81, 0, 0.2);
 }
 
 .disconnect-banner .btn-leave {
@@ -345,6 +370,12 @@
 
 .disconnect-banner .btn-leave:hover {
   background: rgba(230, 81, 0, 0.1);
+}
+
+/* バナーに「メニューに戻る」があるので終了ボタンは伏せるが、
+   領域は確保したまま（消すと盤の位置が動いてしまう） */
+.board-footer.banner-open .btn {
+  visibility: hidden;
 }
 
 /* ===== ゲーム終了オーバーレイ ===== */
@@ -431,6 +462,12 @@
   font-size: clamp(1.4rem, 3.5vw, 1.8rem);
   font-weight: bold;
   color: var(--text-primary);
+}
+
+/* ゲーム終了サマリーのパス回数 */
+.final-pass {
+  font-size: clamp(0.8rem, 1.8vw, 0.9rem);
+  color: var(--text-secondary);
 }
 
 .win-text {

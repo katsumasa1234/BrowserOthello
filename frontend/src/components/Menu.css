@@ -97,10 +97,16 @@
   color: white;
 }
 
-.difficulty-hint {
-  margin: 0.5rem 0 0;
+/* 難易度の目安。予約スロットの中に配置し、表示・非表示で高さが変わらないようにする */
+.hint-text,
+.hint-sizer {
   font-size: 0.85rem;
   color: var(--text-secondary);
+}
+
+.hint-sizer {
+  display: block;
+  visibility: hidden;
 }
 
 .color-btn {
@@ -276,34 +282,60 @@
   cursor: not-allowed;
 }
 
-/* ===== メインメニュー内のトースト通知 ===== */
-.menu .notification {
-  background: var(--primary-color);
-  color: white;
-  padding: 0.75rem 2.5rem 0.75rem 1rem;
-  border-radius: 10px;
-  margin-bottom: 1rem;
+/* ===== 通知・エラー表示 ===== */
+/* 通知自体は固定レイヤーの Toast（Toast.css）が表示し、フォームの中には流し込まない。
+   フォーム内の表示は、高さを固定した予約スロットに入れて他の項目が動かないようにする。 */
+.form-slot {
   position: relative;
-  cursor: pointer;
-  animation: slideDown 0.3s ease-out;
 }
 
-@keyframes slideDown {
-  from { transform: translateY(-10px); opacity: 0; }
-  to   { transform: translateY(0);    opacity: 1; }
-}
-
-.menu .close-btn {
+.form-slot > .form-error,
+.form-slot > .hint-text {
   position: absolute;
-  right: 0.5rem;
-  top: 50%;
-  transform: translateY(-50%);
-  background: none;
-  border: none;
-  color: white;
-  font-size: 1.2rem;
-  cursor: pointer;
-  padding: 0.25rem 0.5rem;
+  top: 0;
+  left: 0;
+  right: 0;
+  margin: 0;
+}
+
+/* 難易度の目安：常に最長の文を invisible に置いておき、スロットの高さを変えない */
+.difficulty-slot {
+  margin-top: 0.5rem;
+}
+
+/* 参加失敗メッセージ：一番長い文（2行分）を常時確保するので、エラーが出てもフォームが動かない */
+.form-slot-error {
+  min-height: 3.5rem;
+  margin: 0.25rem 0 0.5rem;
+}
+
+/* 狭い画面では一番長いメッセージが3行になるため、こちらも確保しておく */
+@media (max-width: 480px) {
+  .form-slot-error {
+    min-height: 4.75rem;
+  }
+}
+
+.form-slot-error .form-error {
+  padding: 0.4rem 0.7rem;
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+
+/* プライベートルーム項目の開閉（高さが増えるのではなく開いて見えるので、跳ねない） */
+.private-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.22s ease;
+}
+
+.private-reveal.open {
+  grid-template-rows: 1fr;
+}
+
+.private-reveal-inner {
+  overflow: hidden;
+  min-height: 0;
 }
 
 /* プライベートルーム */

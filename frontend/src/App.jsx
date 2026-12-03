@@ -3,16 +3,18 @@ import useGameStore, { clearSocketHandlers, setSocketHandlers as storeSetSocketH
 import socketService from './services/socket.js';
 import Menu from './components/Menu';
 import GameBoard from './components/GameBoard';
+import Toast from './components/Toast';
 
 function App() {
   const { mode, game, notification, setNotification, waitingForOpponent } = useGameStore();
 
-  // Show toast notification for a few seconds
+  // 通知は固定レイヤーの Toast で表示。表示時間が来たら消す（kind ごとに長さを変えられる）
   useEffect(() => {
     if (!notification) return;
+    const duration = notification.duration || 5000;
     const timer = setTimeout(() => {
       useGameStore.setState({ notification: null });
-    }, 5000);
+    }, duration);
     return () => clearTimeout(timer);
   }, [notification]);
 
@@ -200,7 +202,12 @@ function App() {
   // the game board is shown once the game has started.
   const shouldShowMenu = mode === 'menu' || waitingForOpponent || !game;
 
-  return shouldShowMenu ? <Menu /> : <GameBoard />;
+  return (
+    <>
+      <Toast />
+      {shouldShowMenu ? <Menu /> : <GameBoard />}
+    </>
+  );
 }
 
 export default App;

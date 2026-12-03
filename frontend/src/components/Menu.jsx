@@ -31,8 +31,6 @@ export default function Menu() {
     isPrivate: storeIsPrivate,
     roomPassword: storeRoomPassword,
     joinError,
-    notification,
-    clearNotification,
   } = useGameStore();
 
   const aiDifficulties = [
@@ -121,14 +119,6 @@ export default function Menu() {
 
   return (
     <div className="menu">
-      {/* Toast notification */}
-      {notification && (
-        <div className="notification" onClick={clearNotification}>
-          {typeof notification === 'string' ? notification : notification.message}
-          <button className="close-btn" onClick={(e) => { e.stopPropagation(); clearNotification(); }}>&times;</button>
-        </div>
-      )}
-
       <h1 className="menu-title">Othello</h1>
 
       {/* メインメニュー */}
@@ -161,9 +151,12 @@ export default function Menu() {
                 </button>
               ))}
             </div>
-            {difficultyHints[difficulty] && (
-              <p className="difficulty-hint">{difficultyHints[difficulty]}</p>
-            )}
+            <div className="form-slot difficulty-slot">
+              <span className="hint-sizer">{difficultyHints.expert}</span>
+              {difficultyHints[difficulty] && (
+                <p className="hint-text">{difficultyHints[difficulty]}</p>
+              )}
+            </div>
           </div>
 
           <div className="form-group">
@@ -227,8 +220,9 @@ export default function Menu() {
               <span>プライベートルームにする</span>
             </label>
 
-            {isPrivate && (
-              <>
+            {/* プライベートルーム設定：高さを変えないようアニメーションで開閉する */}
+            <div className={`private-reveal${isPrivate ? ' open' : ''}`}>
+              <div className="private-reveal-inner">
                 <input
                   type="text"
                   value={roomPasswordInput}
@@ -236,12 +230,13 @@ export default function Menu() {
                   placeholder="パスワード（1〜24文字）"
                   maxLength={24}
                   className="password-input"
+                  tabIndex={isPrivate ? 0 : -1}
                 />
                 <p className="field-hint">
                   ルームコードに加えて、このパスワードを知る人だけが参加できます。
                 </p>
-              </>
-            )}
+              </div>
+            </div>
           </div>
 
           <div className="menu-actions vertical">
@@ -277,8 +272,6 @@ export default function Menu() {
         <div className="menu-section">
           <h2>ルームに参加</h2>
 
-          {joinError && <p className="form-error">{joinError.message}</p>}
-
           <div className="form-group">
             <label>プレイヤー名</label>
             <input
@@ -313,6 +306,11 @@ export default function Menu() {
               className="password-input"
             />
             <p className="field-hint">プライベートルームは、コードとパスワードの両方が必要です。</p>
+          </div>
+
+          {/* 失敗メッセージは高さを変えないスロット内に表示するので、フォーム全体が動かない */}
+          <div className="form-slot form-slot-error" aria-live="assertive">
+            {joinError && <p className="form-error">{joinError.message}</p>}
           </div>
 
           <div className="menu-actions">

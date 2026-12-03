@@ -28,7 +28,11 @@ export function createGame() {
     winner: null,
     score: { [BLACK]: 2, [WHITE]: 2 },
     lastMove: null,
-    moveHistory: []
+    moveHistory: [],
+    // パスの記録。Othelloでは置けるマスが無い側は自動的に手番が飛ぶ（暗黙のパス）ため、
+    // 「いつ・どちらがパスしたか」を状態として持たせてUIで表示する。
+    passedBy: null,
+    passCounts: { [BLACK]: 0, [WHITE]: 0 }
   };
 }
 
@@ -131,6 +135,14 @@ export function applyMove(game, move) {
     }
   }
 
+  // 相手が置けずに手番が戻ってきた = 相手のパス。両者置けない場合はゲーム終了なので計上しない
+  const passedBy = !gameOver && finalPlayer === movedPlayer ? opponent : null;
+  const passCounts = {
+    [BLACK]: (game.passCounts && game.passCounts[BLACK]) || 0,
+    [WHITE]: (game.passCounts && game.passCounts[WHITE]) || 0
+  };
+  if (passedBy) passCounts[passedBy] += 1;
+
   return {
     board: newBoard,
     currentPlayer: gameOver ? null : finalPlayer,
@@ -138,6 +150,8 @@ export function applyMove(game, move) {
     gameOver,
     winner,
     score,
+    passedBy,
+    passCounts,
     lastMove: { row: move.row, col: move.col },
     moveHistory: [...game.moveHistory, { 
       row: move.row, col: move.col, player: movedPlayer, toFlip 

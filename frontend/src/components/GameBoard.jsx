@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import useGameStore from '../store/game.js';
 import './GameBoard.css';
 
@@ -8,7 +8,7 @@ const WHITE = 2;
 
 export default function GameBoard() {
   const {
-    game, myColor, mode, playerName, opponentName, leaveGame, notification, clearNotification,
+    game, myColor, mode, playerName, opponentName, leaveGame,
     multiplayerLeft, multiplayerLeftMessage, mpMovePending, aiThinking,
   } = useGameStore();
 
@@ -32,6 +32,40 @@ export default function GameBoard() {
     prevRef.current = { game, cells, board: game ? game.board : null };
     return cells;
   }, [game]);
+
+  // パスの表示。置けるマスが無い側は手番が飛ぶ（暗黙のパス）ので、
+  // passCounts が増えた瞬間だけフラッシュと通知を出す。新しいゲームではカウントを戻す。
+  const passSeenRef = useRef(0);
+  const [passFlash, setPassFlash] = useState(null);
+
+  useEffect(() => {
+    if (!game) {
+      passSeenRef.current = 0;
+      return;
+    }
+    if (!game.moveHistory || game.moveHistory.length === 0) passSeenRef.current = 0;
+
+    const counts = game.passCounts || { [BLACK]: 0, [WHITE]: 0 };
+    const total = counts[BLACK] + counts[WHITE];
+
+    if (total > passSeenRef.current && game.passedBy) {
+      const mine = game.passedBy === myColor;
+      const who = mine ? 'あなた' : (mode === 'ai' ? 'AI' : '相手');
+      useGameStore.getState().setNotification({
+        kind: 'pass',
+        message: `${who}がパスしました`,
+        duration: 4000,
+      });
+      setPassFlash({ mine, key: total });
+    }
+    passSeenRef.current = total;
+  }, [game, myColor, mode]);
+
+  useEffect(() => {
+    if (!passFlash) return;
+    const timer = setTimeout(() => setPassFlash(null), 1700);
+    return () => clearTimeout(timer);
+  }, [passFlash]);
 
   if (!game) return null;
 
@@ -88,6 +122,7 @@ export default function GameBoard() {
 
   const blackCount = game.score[BLACK];
   const whiteCount = game.score[WHITE];
+  const passCounts = game.passCounts || { [BLACK]: 0, [WHITE]: 0 };
 
   // ゲーム結果のテキスト
   let resultClass = 'draw-text';
@@ -108,14 +143,7 @@ export default function GameBoard() {
     <div className="game-board">
       {/* Header */}
       <div className="board-header">
-        {notification && !showDisconnectBanner && (
-          <div className="notification" onClick={clearNotification}>
-            <span>{notification.message}</span>
-            <button className="close-btn" onClick={(e) => { e.stopPropagation(); clearNotification(); }} aria-label="閉じる">×</button>
-          </div>
-        )}
-
-        {/* 切断・離脱バナー（マルチプレイ） */}
+        {/* 切断・離脱バナー（マルチプレイ）: 固定レイヤーなので盤を押し下げない */}
         {showDisconnectBanner && (
           <div className="disconnect-banner">
             <span>{multiplayerLeftMessage || '相手が接続を切断しました'}</span>
@@ -139,12 +167,18 @@ export default function GameBoard() {
             <span className="stone-icon black" aria-hidden="true" />
             <span className="count">{blackCount}</span>
             <span className="player-name">{blackName}</span>
+            {passCounts[BLACK] > 0 && (
+              <span className="pass-badge" title="パスした回数">パス {passCounts[BLACK]}</span>
+            )}
           </div>
           <span className="vs">VS</span>
           <div className={`player-score ${!game.gameOver && game.currentPlayer === WHITE ? 'active' : ''}`}>
             <span className="stone-icon white" aria-hidden="true" />
             <span className="count">{whiteCount}</span>
             <span className="player-name">{whiteName}</span>
+            {passCounts[WHITE] > 0 && (
+              <span className="pass-badge" title="パスした回数">パス {passCounts[WHITE]}</span>
+            )}
           </div>
         </div>
 
@@ -177,6 +211,16 @@ export default function GameBoard() {
             renderCell(Math.floor(i / BOARD_SIZE), i % BOARD_SIZE)
           )}
         </div>
+
+        {/* パスのフラッシュ：盤に重ねて表示するので、周囲のレイアウトは動かない */}
+        {passFlash && (
+          <div className={`pass-flash${passFlash.mine ? ' mine' : ''}`} key={passFlash.key} aria-hidden="true">
+            <span className="pass-flash-title">パス</span>
+            <span className="pass-flash-sub">
+              {passFlash.mine ? 'あなたに置けるマスがありません' : '相手に置けるマスがありません'}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* ゲーム終了オーバーレイ */}
@@ -198,6 +242,12 @@ export default function GameBoard() {
               </div>
             </div>
 
+            {(passCounts[BLACK] > 0 || passCounts[WHITE] > 0) && (
+              <p className="final-pass">
+                パス：黒 {passCounts[BLACK]} 回 / 白 {passCounts[WHITE]} 回
+              </p>
+            )}
+
             <div className="game-over-actions">
               <button className="btn btn-primary" onClick={leaveGame}>
                 メニューに戻る
@@ -207,8 +257,9 @@ export default function GameBoard() {
         </div>
       )}
 
-      {/* Footer */}
-      <div className="board-footer">
+      {/* Footer: 切断バナー（固定表示）に「メニューに戻る」があるので、重複するボタンは伏せる。
+          消すのではなく伏せるだけにして、盤の位置が動かないようにする。 */}
+      <div className={`board-footer${showDisconnectBanner ? ' banner-open' : ''}`}>
         <button className="btn btn-secondary" onClick={leaveGame}>
           終了する
         </button>

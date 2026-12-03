@@ -1,0 +1,86 @@
+/* 通知レイヤーは常に固定位置。流し込まないことで、他の画面のレイアウトが動かないようにする */
+.toast-layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: min(520px, calc(100vw - 2rem));
+  padding: 0.7rem 0.9rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.97);
+  border-left: 4px solid var(--primary-color);
+  box-shadow: 0 8px 24px rgba(44, 62, 80, 0.18);
+  color: var(--text-primary);
+  font-size: 0.95rem;
+  cursor: pointer;
+  animation: toastIn 0.18s ease-out;
+}
+
+.toast-pass {
+  border-left-color: #f0a202;
+}
+
+.toast-error {
+  border-left-color: #e05d5d;
+}
+
+.toast-icon {
+  flex-shrink: 0;
+  padding: 0.15rem 0.45rem;
+  border-radius: 6px;
+  background: #f0a202;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.toast-text {
+  flex: 1;
+  text-align: left;
+}
+
+.toast-close {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.toast-close:hover {
+  color: var(--text-primary);
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
